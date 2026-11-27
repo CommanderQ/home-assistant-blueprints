@@ -11,12 +11,15 @@
 #     white brightness (2 bytes, 0-1000)
 #     color temperature (2 bytes, 0-1000)
 # LocalTuya writes that string to the scene datapoint and sets work mode to scene.
+#
+# Working LocalTuya set_dp PoC pattern (separate writes):
+#   dp 21 = scene, then dp 25 = hex string.
 blueprint:
   name: Apply a Tuya light scene
   description: >
     # Apply a Tuya light scene
 
-    **Version: 1.2**
+    **Version: 1.3**
 
 
     Compose a LocalTuya scene from a behavior and up to four colors, then
@@ -27,9 +30,10 @@ blueprint:
 
     Create a script from this blueprint, then run that script. Each run asks
     for the lights, the scene behavior, and the colors. The script encodes a
-    `scene_data_v2` string and writes it with `localtuya.set_dp`, the same
-    three datapoints LocalTuya sets when a known scene is selected: the
-    switch, the work mode (`scene`), and the scene string.
+    `scene_data_v2` string and writes it with three `localtuya.set_dp` calls:
+    turn the switch on, set work mode to `scene`, then write the scene string.
+    That split write matches the pattern that works in LocalTuya community
+    examples.
 
     The light picker accepts areas, floors, labels, light groups, devices,
     and individual lights. A light is included when it belongs to any
@@ -43,10 +47,15 @@ blueprint:
     saturation, and value on a 0–1000 scale). It does not encode the older
     14-character `scene_data` string or the BLE base64 scene string.
 
-    Color bulbs and light strips use switch 20, work mode 21, and scene 25,
-    with work mode set to `scene`. That is the standard v2 map from
-    LocalTuya's sample bulb and TinyTuya's type B bulbs, and the script
-    sends those datapoints directly.
+    Defaults use switch 20, work mode 21, and scene 25. Those are the
+    standard v2 values from LocalTuya's sample bulb and TinyTuya type B.
+    If a run has no effect, open the light in LocalTuya and copy the switch,
+    color-mode, and scene datapoint numbers into the override fields.
+
+    Use **Known Soft scene** under Payload to send LocalTuya's built-in Soft
+    hex string. If Soft changes the bulb and a composed scene does not, the
+    delivery path works and the composed string is the miss. If Soft also
+    does nothing, the datapoint numbers are wrong for that light.
   domain: script
 mode: queued
 fields:
@@ -58,10 +67,23 @@ fields:
       target:
         entity:
           domain: light
+  payload:
+    name: Payload
+    description: Composed colors, or LocalTuya Soft as a delivery test
+    required: true
+    default: composed
+    selector:
+      select:
+        mode: dropdown
+        options:
+          - label: Composed colors
+            value: composed
+          - label: Known Soft scene
+            value: soft
   behavior:
     name: Scene behavior
     required: true
-    default: static
+    default: gradient
     selector:
       select:
         mode: dropdown
@@ -74,9 +96,9 @@ fields:
             value: gradient
   hold:
     name: Time between colors
-    description: How long each color is held, from 0 to 100
+    description: How long each color is held, from 0 to 100. Soft uses 70
     required: true
-    default: 20
+    default: 70
     selector:
       number:
         min: 0
@@ -85,9 +107,9 @@ fields:
         mode: slider
   fade:
     name: Fade time
-    description: How long a gradient takes to reach the next color, from 0 to 100
+    description: How long a gradient takes to reach the next color, from 0 to 100. Soft uses 70
     required: true
-    default: 20
+    default: 70
     selector:
       number:
         min: 0
@@ -108,7 +130,7 @@ fields:
         mode: slider
   color_1:
     name: Color 1
-    required: true
+    required: false
     selector:
       color_rgb:
   color_2:
@@ -128,63 +150,100 @@ fields:
       color_rgb:
   scene_number:
     name: Scene number
-    description: First byte of the scene string. 1 is a safe custom scene
+    description: First byte of the scene string. Soft uses 4
     required: true
-    default: 1
+    default: 4
     selector:
       number:
         min: 0
         max: 255
         step: 1
         mode: box
+  switch_dp:
+    name: Switch datapoint
+    description: Override if LocalTuya uses a different switch id. Default 20
+    required: true
+    default: 20
+    selector:
+      number:
+        min: 1
+        max: 255
+        step: 1
+        mode: box
+  mode_dp:
+    name: Work mode datapoint
+    description: Override if LocalTuya uses a different color-mode id. Default 21
+    required: true
+    default: 21
+    selector:
+      number:
+        min: 1
+        max: 255
+        step: 1
+        mode: box
+  scene_dp:
+    name: Scene datapoint
+    description: Override if LocalTuya uses a different scene id. Default 25
+    required: true
+    default: 25
+    selector:
+      number:
+        min: 1
+        max: 255
+        step: 1
+        mode: box
 sequence:
   - variables:
-      scene_payload: >
-        {% if behavior == 'jump' %}
-          {% set mode_byte = 1 %}
-        {% elif behavior == 'gradient' %}
-          {% set mode_byte = 2 %}
-        {% else %}
-          {% set mode_byte = 0 %}
-        {% endif %}
-        {% set scale = (brightness | float(100)) / 100 %}
-        {% set steps = namespace(colors=[]) %}
-        {% for candidate in [color_1, color_2 | default(none, true), color_3 | default(none, true), color_4 | default(none, true)] %}
-          {% if candidate is sequence and candidate | length == 3 %}
-            {% set steps.colors = steps.colors + [candidate] %}
-          {% endif %}
-        {% endfor %}
-        {% set packed = namespace(body='') %}
-        {% for color in steps.colors %}
-          {% set r = color[0] | float / 255 %}
-          {% set g = color[1] | float / 255 %}
-          {% set b = color[2] | float / 255 %}
-          {% set mx = [r, g, b] | max %}
-          {% set df = mx - ([r, g, b] | min) %}
-          {% if df < 0.0000001 %}
-            {% set hue = 0 %}
-          {% elif r >= g and r >= b %}
-            {% set hue = (60 * ((g - b) / df) + 360) % 360 %}
-          {% elif g >= r and g >= b %}
-            {% set hue = (60 * ((b - r) / df) + 120) % 360 %}
-          {% else %}
-            {% set hue = (60 * ((r - g) / df) + 240) % 360 %}
-          {% endif %}
-          {% set sat = 0 if mx == 0 else (df / mx * 1000) %}
-          {% set val = mx * 1000 * scale %}
-          {% set hue = [[hue | round(0) | int, 0] | max, 360] | min %}
-          {% set sat = [[sat | round(0) | int, 0] | max, 1000] | min %}
-          {% set val = [[val | round(0) | int, 0] | max, 1000] | min %}
-          {% set packed.body = packed.body
+      scene_payload: >-
+        {%- if payload == 'soft' -%}
+        04464602007803e803e800000000464602007803e8000a00000000
+        {%- else -%}
+        {%- if behavior == 'jump' -%}
+          {%- set mode_byte = 1 -%}
+        {%- elif behavior == 'gradient' -%}
+          {%- set mode_byte = 2 -%}
+        {%- else -%}
+          {%- set mode_byte = 0 -%}
+        {%- endif -%}
+        {%- set scale = (brightness | float(100)) / 100 -%}
+        {%- set steps = namespace(colors=[]) -%}
+        {%- for candidate in [color_1 | default(none, true), color_2 | default(none, true), color_3 | default(none, true), color_4 | default(none, true)] -%}
+          {%- if candidate is sequence and candidate | length == 3 -%}
+            {%- set steps.colors = steps.colors + [candidate] -%}
+          {%- endif -%}
+        {%- endfor -%}
+        {%- set packed = namespace(body='') -%}
+        {%- for color in steps.colors -%}
+          {%- set r = color[0] | float / 255 -%}
+          {%- set g = color[1] | float / 255 -%}
+          {%- set b = color[2] | float / 255 -%}
+          {%- set mx = [r, g, b] | max -%}
+          {%- set df = mx - ([r, g, b] | min) -%}
+          {%- if df < 0.0000001 -%}
+            {%- set hue = 0 -%}
+          {%- elif r >= g and r >= b -%}
+            {%- set hue = (60 * ((g - b) / df) + 360) % 360 -%}
+          {%- elif g >= r and g >= b -%}
+            {%- set hue = (60 * ((b - r) / df) + 120) % 360 -%}
+          {%- else -%}
+            {%- set hue = (60 * ((r - g) / df) + 240) % 360 -%}
+          {%- endif -%}
+          {%- set sat = 0 if mx == 0 else (df / mx * 1000) -%}
+          {%- set val = mx * 1000 * scale -%}
+          {%- set hue = [[hue | round(0) | int, 0] | max, 360] | min -%}
+          {%- set sat = [[sat | round(0) | int, 0] | max, 1000] | min -%}
+          {%- set val = [[val | round(0) | int, 0] | max, 1000] | min -%}
+          {%- set packed.body = packed.body
               + ("%02x" | format(hold | int))
               + ("%02x" | format(fade | int))
               + ("%02x" | format(mode_byte | int))
               + ("%04x" | format(hue | int))
               + ("%04x" | format(sat | int))
               + ("%04x" | format(val | int))
-              + "00000000" %}
-        {% endfor %}
+              + "00000000" -%}
+        {%- endfor -%}
         {{ "%02x" | format(scene_number | int) }}{{ packed.body }}
+        {%- endif -%}
       tuya_ids: >
         {% set ns = namespace(ids=[]) %}
         {% set chosen = lights.entity_id | default([]) %}
@@ -222,7 +281,7 @@ sequence:
       - condition: template
         value_template: "{{ scene_payload | length < 28 }}"
     then:
-      - stop: "Choose at least one color"
+      - stop: "Choose at least one color, or select Known Soft scene"
   - if:
       - condition: template
         value_template: "{{ tuya_ids | length == 0 }}"
@@ -234,9 +293,15 @@ sequence:
         - action: localtuya.set_dp
           data:
             device_id: "{{ repeat.item }}"
-            value: >
-              {{ {
-                '20': true,
-                '21': 'scene',
-                '25': scene_payload
-              } }}
+            dp: "{{ switch_dp | int }}"
+            value: true
+        - action: localtuya.set_dp
+          data:
+            device_id: "{{ repeat.item }}"
+            dp: "{{ mode_dp | int }}"
+            value: scene
+        - action: localtuya.set_dp
+          data:
+            device_id: "{{ repeat.item }}"
+            dp: "{{ scene_dp | int }}"
+            value: "{{ scene_payload }}"
