@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "hooks": {
+    "beforeShellExecution": [
+      {
+        "command": "node .cursor/hooks/validate-yaml-before-commit.mjs",
+        "matcher": "git",
+        "failClosed": true,
+        "timeout": 30
+      }
+    ]
+  }
+}
