@@ -13,13 +13,17 @@
 # LocalTuya writes that string to the scene datapoint and sets work mode to scene.
 #
 # Working LocalTuya set_dp PoC pattern (separate writes):
-#   dp 21 = scene, then dp 25 = hex string.
+#   mode dp = scene, then scene dp = hex string.
+#
+# Datapoint layouts (TinyTuya):
+#   Type B (default): switch 20, mode 21, scene 25
+#   Type A: switch 1, mode 2, scene 6
 blueprint:
   name: Apply a Tuya light scene
   description: >
     # Apply a Tuya light scene
 
-    **Version: 1.3**
+    **Version: 1.4**
 
 
     Compose a LocalTuya scene from a behavior and up to four colors, then
@@ -28,35 +32,49 @@ blueprint:
 
     **How it works**
 
-    Create a script from this blueprint, then run that script. Each run asks
-    for the lights, the scene behavior, and the colors. The script encodes a
-    `scene_data_v2` string and writes it with three `localtuya.set_dp` calls:
-    turn the switch on, set work mode to `scene`, then write the scene string.
-    That split write matches the pattern that works in LocalTuya community
-    examples.
+    When you create a script from this blueprint, choose the bulb type once.
+    Type B (high datapoints 20 / 21 / 25) is the safer general default.
+    Type A (low datapoints 1 / 2 / 6) matches many sub-device hardscape
+    lights such as the A6000C. Check the light in LocalTuya if you are
+    unsure. Use a separate script instance for each type.
+
+    Each run asks for the lights, the scene behavior, and the colors. The
+    script encodes a `scene_data_v2` string and writes it with three
+    `localtuya.set_dp` calls: turn the switch on, set work mode to `scene`,
+    then write the scene string.
 
     The light picker accepts areas, floors, labels, light groups, devices,
-    and individual lights. A light is included when it belongs to any
-    selected area, floor, or label, or when it is selected directly. Lights
-    that are not LocalTuya devices are skipped.
+    and individual lights. Lights that are not LocalTuya devices are
+    skipped.
 
     Leave unused color pickers empty. One color is enough for a static
     scene. Jump and gradient use each filled color as one step.
 
-    This encodes the v2 scene string used by current Tuya bulbs (hue,
-    saturation, and value on a 0–1000 scale). It does not encode the older
-    14-character `scene_data` string or the BLE base64 scene string.
-
-    Defaults use switch 20, work mode 21, and scene 25. Those are the
-    standard v2 values from LocalTuya's sample bulb and TinyTuya type B.
-    If a run has no effect, open the light in LocalTuya and copy the switch,
-    color-mode, and scene datapoint numbers into the override fields.
+    This encodes the v2 scene string used by current Tuya bulbs. It does
+    not encode the older 14-character `scene_data` string or the BLE
+    base64 scene string.
 
     Use **Known Soft scene** under Payload to send LocalTuya's built-in Soft
     hex string. If Soft changes the bulb and a composed scene does not, the
     delivery path works and the composed string is the miss. If Soft also
-    does nothing, the datapoint numbers are wrong for that light.
+    does nothing, the bulb type selected for this script is wrong.
   domain: script
+  input:
+    bulb_type:
+      name: Bulb type
+      description: >
+        Datapoint layout for every light this script will control.
+        Type B is the safer default. Type A is required for lights whose
+        LocalTuya config uses switch 1, work mode 2, and scene 6.
+      default: type_b
+      selector:
+        select:
+          mode: dropdown
+          options:
+            - label: Type B — high DPs (20 / 21 / 25)
+              value: type_b
+            - label: Type A — low DPs (1 / 2 / 6)
+              value: type_a
 mode: queued
 fields:
   lights:
@@ -159,41 +177,13 @@ fields:
         max: 255
         step: 1
         mode: box
-  switch_dp:
-    name: Switch datapoint
-    description: Override if LocalTuya uses a different switch id. Default 20
-    required: true
-    default: 20
-    selector:
-      number:
-        min: 1
-        max: 255
-        step: 1
-        mode: box
-  mode_dp:
-    name: Work mode datapoint
-    description: Override if LocalTuya uses a different color-mode id. Default 21
-    required: true
-    default: 21
-    selector:
-      number:
-        min: 1
-        max: 255
-        step: 1
-        mode: box
-  scene_dp:
-    name: Scene datapoint
-    description: Override if LocalTuya uses a different scene id. Default 25
-    required: true
-    default: 25
-    selector:
-      number:
-        min: 1
-        max: 255
-        step: 1
-        mode: box
 sequence:
   - variables:
+      bulb_type: !input bulb_type
+  - variables:
+      switch_dp: "{{ 1 if bulb_type == 'type_a' else 20 }}"
+      mode_dp: "{{ 2 if bulb_type == 'type_a' else 21 }}"
+      scene_dp: "{{ 6 if bulb_type == 'type_a' else 25 }}"
       scene_payload: >-
         {%- if payload == 'soft' -%}
         04464602007803e803e800000000464602007803e8000a00000000
