@@ -23,41 +23,20 @@ blueprint:
   description: >
     # Apply a Tuya light scene
 
-    **Version: 1.4**
+    **Version: 1.6**
 
 
-    Compose a LocalTuya scene from a behavior and up to four colors, then
-    send it to the selected lights.
+    Compose a LocalTuya `scene_data_v2` string from colors and behavior, then
+    send it to selected lights over the LAN.
 
 
-    **How it works**
+    When you create a script from this blueprint, choose the **bulb type**
+    (Type B default, or Type A for low datapoints) and **scene number**
+    (default 4). Each run asks only for lights, behavior, timing, brightness,
+    and colors.
 
-    When you create a script from this blueprint, choose the bulb type once.
-    Type B (high datapoints 20 / 21 / 25) is the safer general default.
-    Type A (low datapoints 1 / 2 / 6) matches many sub-device hardscape
-    lights such as the A6000C. Check the light in LocalTuya if you are
-    unsure. Use a separate script instance for each type.
 
-    Each run asks for the lights, the scene behavior, and the colors. The
-    script encodes a `scene_data_v2` string and writes it with three
-    `localtuya.set_dp` calls: turn the switch on, set work mode to `scene`,
-    then write the scene string.
-
-    The light picker accepts areas, floors, labels, light groups, devices,
-    and individual lights. Lights that are not LocalTuya devices are
-    skipped.
-
-    Leave unused color pickers empty. One color is enough for a static
-    scene. Jump and gradient use each filled color as one step.
-
-    This encodes the v2 scene string used by current Tuya bulbs. It does
-    not encode the older 14-character `scene_data` string or the BLE
-    base64 scene string.
-
-    Use **Known Soft scene** under Payload to send LocalTuya's built-in Soft
-    hex string. If Soft changes the bulb and a composed scene does not, the
-    delivery path works and the composed string is the miss. If Soft also
-    does nothing, the bulb type selected for this script is wrong.
+    Full guide: [README](https://github.com/CommanderQ/home-assistant-blueprints/blob/main/blueprints/script/apply-tuya-light-scene/README.md)
   domain: script
   input:
     bulb_type:
@@ -75,6 +54,18 @@ blueprint:
               value: type_b
             - label: Type A — low DPs (1 / 2 / 6)
               value: type_a
+    scene_number:
+      name: Scene number
+      description: >
+        First byte of the scene string. 4 matches LocalTuya Soft and is a
+        safe default for composed scenes.
+      default: 4
+      selector:
+        number:
+          min: 1
+          max: 8
+          step: 1
+          mode: box
 mode: queued
 fields:
   lights:
@@ -85,19 +76,6 @@ fields:
       target:
         entity:
           domain: light
-  payload:
-    name: Payload
-    description: Composed colors, or LocalTuya Soft as a delivery test
-    required: true
-    default: composed
-    selector:
-      select:
-        mode: dropdown
-        options:
-          - label: Composed colors
-            value: composed
-          - label: Known Soft scene
-            value: soft
   behavior:
     name: Scene behavior
     required: true
@@ -114,7 +92,7 @@ fields:
             value: gradient
   hold:
     name: Time between colors
-    description: How long each color is held, from 0 to 100. Soft uses 70
+    description: How long each color is held, from 0 to 100
     required: true
     default: 70
     selector:
@@ -125,7 +103,7 @@ fields:
         mode: slider
   fade:
     name: Fade time
-    description: How long a gradient takes to reach the next color, from 0 to 100. Soft uses 70
+    description: How long a gradient takes to reach the next color, from 0 to 100
     required: true
     default: 70
     selector:
@@ -148,7 +126,7 @@ fields:
         mode: slider
   color_1:
     name: Color 1
-    required: false
+    required: true
     selector:
       color_rgb:
   color_2:
@@ -166,28 +144,15 @@ fields:
     required: false
     selector:
       color_rgb:
-  scene_number:
-    name: Scene number
-    description: First byte of the scene string. Soft uses 4
-    required: true
-    default: 4
-    selector:
-      number:
-        min: 0
-        max: 255
-        step: 1
-        mode: box
 sequence:
   - variables:
       bulb_type: !input bulb_type
+      scene_number: !input scene_number
   - variables:
       switch_dp: "{{ 1 if bulb_type == 'type_a' else 20 }}"
       mode_dp: "{{ 2 if bulb_type == 'type_a' else 21 }}"
       scene_dp: "{{ 6 if bulb_type == 'type_a' else 25 }}"
       scene_payload: >-
-        {%- if payload == 'soft' -%}
-        04464602007803e803e800000000464602007803e8000a00000000
-        {%- else -%}
         {%- if behavior == 'jump' -%}
           {%- set mode_byte = 1 -%}
         {%- elif behavior == 'gradient' -%}
@@ -233,7 +198,6 @@ sequence:
               + "00000000" -%}
         {%- endfor -%}
         {{ "%02x" | format(scene_number | int) }}{{ packed.body }}
-        {%- endif -%}
       tuya_ids: >
         {% set ns = namespace(ids=[]) %}
         {% set chosen = lights.entity_id | default([]) %}
@@ -271,7 +235,7 @@ sequence:
       - condition: template
         value_template: "{{ scene_payload | length < 28 }}"
     then:
-      - stop: "Choose at least one color, or select Known Soft scene"
+      - stop: "Choose at least one color"
   - if:
       - condition: template
         value_template: "{{ tuya_ids | length == 0 }}"
