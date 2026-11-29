@@ -1,0 +1,14 @@
+# Fallback Lovelace card — full HA Media browser for Tapo: Recordings.
+# Use beside the Advanced Camera Card when ACC Folders only lists dates (or is empty)
+# and you need to play Tapo microSD clips. HA Media uses can_play; ACC does not
+# reliably play media-source://tapo_control clips (media_class=directory).
+#
+# Paste as a separate card on the same dashboard (not inside ACC YAML).
+# Replace REPLACE_TAPO_ENTRY_ID and REPLACE_TAPO_ENTRY_TITLE_ENCODED (see README).
+
+type: iframe
+# Camera folder under Tapo: Recordings. Host optional on same HA.
+url: >-
+  /media-browser/browser/app%2Cmedia-source%3A%2F%2Ftapo_control/video%2Cmedia-source%3A%2F%2Ftapo_control%2Ftapo_control%2F%3Fentry%3DREPLACE_TAPO_ENTRY_ID%26title%3DREPLACE_TAPO_ENTRY_TITLE_ENCODED
+aspect_ratio: 75%
+allow_open_top_navigation: true
