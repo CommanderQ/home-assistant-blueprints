@@ -1,0 +1,382 @@
+# Tapo C260 + Advanced Camera Card (Lovelace card YAML — paste as Manual card).
+# Companion guide: README.md in this folder.
+#
+# Before paste: replace every REPLACE_* token (see README → Placeholders).
+# Do not use engine: tplink — that is official TP-Link Smart Home, not Tapo Control.
+#
+type: custom:advanced-camera-card
+cameras:
+  - camera_entity: camera.REPLACE_DEVICE_SLUG_hd_stream
+    live_provider: webrtc-card
+    id: REPLACE_DEVICE_SLUG_hd
+    title: REPLACE_CAMERA_TITLE
+    icon: mdi:cctv
+    engine: generic
+    capabilities:
+      disable:
+        - clips
+        - snapshots
+        - reviews
+    # Synced Local media mp4s (video media_class) — safe for Gallery/Timeline.
+    # Do NOT point this at media-source://tapo_control (date directories → Invalid URI).
+    media:
+      type: folder
+      folders:
+        - REPLACE_SYNCED_FOLDER_ID
+    # Triggers jump the card to live — they do NOT place markers on Timeline.
+    # ACC Timeline cannot ingest HA binary_sensor / MQTT history as events
+    # (that needs Frigate reviews). Best: synced mp4 start times on Timeline
+    # + these entities for live cutaway.
+    triggers:
+      entities:
+        - binary_sensor.REPLACE_DEVICE_SLUG_motion
+        # Uncomment if present under the device (ONVIF / smart detection):
+        # - binary_sensor.REPLACE_DEVICE_SLUG_person
+        # - binary_sensor.REPLACE_DEVICE_SLUG_vehicle
+        # - binary_sensor.REPLACE_DEVICE_SLUG_pet
+      # motion/occupancy default false (Frigate-oriented) — omit; use entities only.
+    ptz:
+      r2c_delay_between_calls_seconds: 0.6
+      actions_left:
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.REPLACE_DEVICE_SLUG_move_left
+      actions_right:
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.REPLACE_DEVICE_SLUG_move_right
+      actions_up:
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.REPLACE_DEVICE_SLUG_move_up
+      actions_down:
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.REPLACE_DEVICE_SLUG_move_down
+      # select.*_move_to_preset often has empty options until you create a Tapo preset.
+      # Do NOT set presets.Home → select.select_option "Home" — HA errors:
+      #   Option Home is not valid … valid options are: .
+      # Home pad/menu stay hidden (live.controls.ptz.hide_home / ptz_home).
+      # After creating a preset in Tapo (or tapo_control.save_preset), uncomment
+      # and use the EXACT option string from Developer tools → States:
+      # presets:
+      #   Home:
+      #     action: perform-action
+      #     perform_action: select.select_option
+      #     target:
+      #       entity_id: select.REPLACE_DEVICE_SLUG_move_to_preset
+      #     data:
+      #       option: REPLACE_PRESET_OPTION
+      # Motor recalibrate remains elements hold → button.*_calibrate (not Home).
+# -----------------------------------------------------------------------------
+# Folders
+# 1) REPLACE_SYNCED_FOLDER_ID — Local media mp4s (Gallery default / playable)
+# 2) REPLACE_RECORDINGS_FOLDER_ID — Tapo media-source dates (browse only)
+# See also: tapo-c260-media-browser-card.yaml (iframe fallback).
+# -----------------------------------------------------------------------------
+folders:
+  # Synced cold storage: /media/tapo_control/REPLACE_COLD_STORAGE_FOLDER/videos/
+  # Sibling thumbs: …/thumbs/{unixStart}-{unixEnd}.jpg (Tapo Control folder
+  # name is `thumbs`, not `thumbnails`). Same basename as the mp4.
+  # Files are flat `{unixStart}-{unixEnd}.mp4` (Tapo getFileName).
+  - id: REPLACE_SYNCED_FOLDER_ID
+    type: ha
+    title: REPLACE_SYNCED_FOLDER_TITLE
+    icon: mdi:file-video
+    navigation: restricted
+    ha:
+      # Local media → …/tapo_control/REPLACE_COLD_STORAGE_FOLDER/videos
+      # Prefer copying the URL from HA Media browser (README). Pattern below:
+      url: >-
+        /media-browser/browser/app%2Cmedia-source%3A%2F%2Fmedia_source/%2Cmedia-source%3A%2F%2Fmedia_source%2Flocal%2Ftapo_control/%2Cmedia-source%3A%2F%2Fmedia_source%2Flocal%2Ftapo_control%2FREPLACE_COLD_STORAGE_FOLDER/%2Cmedia-source%3A%2F%2Fmedia_source%2Flocal%2Ftapo_control%2FREPLACE_COLD_STORAGE_FOLDER%2Fvideos
+      path:
+        # One level: mp4 titles like 1732644000-1732644120.mp4
+        # Thumbnail parser (ACC ≥8.1) rewrites media-source ID to sibling
+        # …/thumbs/*.jpg for Gallery + Timeline preview images.
+        - parsers:
+            - type: startdate
+              regexp: '(?<value>\d+)'
+              format: t
+            - type: thumbnail
+              value_template: >-
+                {{ acc.media.id | replace('/videos/', '/thumbs/') |
+                regex_replace('\.[^.]+$', '.jpg') }}
+
+  # Optional: Tapo: Recordings date browse (not playable clips in ACC).
+  - id: REPLACE_RECORDINGS_FOLDER_ID
+    type: ha
+    title: REPLACE_RECORDINGS_FOLDER_TITLE
+    icon: mdi:folder-play
+    navigation: unrestricted
+    ha:
+      # Copy from Media → Tapo: Recordings → your camera (README).
+      # REPLACE_TAPO_ENTRY_ID and REPLACE_TAPO_ENTRY_TITLE_ENCODED must match that URL.
+      url: >-
+        /media-browser/browser/app%2Cmedia-source%3A%2F%2Ftapo_control/video%2Cmedia-source%3A%2F%2Ftapo_control%2Ftapo_control%2F%3Fentry%3DREPLACE_TAPO_ENTRY_ID%26title%3DREPLACE_TAPO_ENTRY_TITLE_ENCODED
+      path:
+        - parsers:
+            - type: startdate
+view:
+  default: live
+  triggers:
+    show_trigger_status: true
+    # filter_selected_camera default true — omit.
+    actions:
+      trigger: live
+      untrigger: default
+  actions:
+    double_tap_action:
+      action: custom:advanced-camera-card-action
+      advanced_camera_card_action: fullscreen
+live:
+  # preload default false. auto_mute default already includes unselected/hidden.
+  # Unload live <video> when leaving Live (e.g. open Folders) — avoids console
+  # "Invalid URI. Load of media resource failed" from a torn-down stream.
+  lazy_unload:
+    - unselected
+    - hidden
+  auto_pause:
+    - unselected
+    - hidden
+  controls:
+    ptz:
+      # Defaults: position bottom-right, orientation horizontal, type buttons.
+      mode: 'on'
+      hide_zoom: true
+      # No presets yet — hide Home until ptz.presets is wired (see cameras[].ptz).
+      hide_home: true
+    # live.controls.timeline.mode default none — omit.
+    # Recent synced mp4s under live (same cameras[].media → folder as Gallery).
+    # Not Frigate events. Safe: Local videos/ only — never tapo_control dates.
+    thumbnails:
+      mode: below
+      style: plain
+      show_favorite_control: false
+      show_review_control: false
+      show_info_control: false
+      # size 100, show_download/timeline false are defaults — omit.
+# Timeline = synced mp4 clip starts (media.type: folder), NOT Tapo/Frigate
+# detection events. show_recordings is Frigate continuous-hour bars — leave off.
+# Click a marker → media viewer for that mp4. Motion sensors only trigger live.
+timeline:
+  style: ribbon
+  window_seconds: 86400
+  show_recordings: false
+  # clustering_threshold 3 + format.24h true are defaults — omit.
+  controls:
+    thumbnails:
+      # Enum: none | above | below | left | right (not "underneath").
+      mode: below
+      show_favorite_control: false
+      show_review_control: false
+      show_download_control: true
+media_gallery:
+  controls:
+    filter:
+      mode: none
+    thumbnails:
+      show_favorite_control: false
+      show_info_control: false
+      show_review_control: false
+      # show_download/timeline false are defaults — omit.
+menu:
+  # style hidden, position top, alignment left are defaults — omit.
+  buttons:
+    iris:
+      permanent: true
+      priority: 100
+    live:
+      priority: 90
+    folders:
+      priority: 60
+    # Gallery uses cameras[].media → REPLACE_SYNCED_FOLDER_ID (local mp4s).
+    gallery:
+      priority: 55
+    # timeline.enabled true + priority 50 are defaults — omit.
+    fullscreen:
+      priority: 40
+    ptz_controls:
+      enabled: true
+      priority: 70
+    # ptz_home default already disabled — omit until presets exist.
+    # Defaults already off: clips/snapshots/recordings/reviews/mute/screenshot/
+    # expand/image/pip/play/microphone — omit those.
+    # Defaults on — disable for this single-cam Tapo card:
+    download:
+      enabled: false
+    info:
+      enabled: false
+    media_player:
+      enabled: false
+    display_mode:
+      enabled: false
+    camera_ui:
+      enabled: false
+    set_review:
+      enabled: false
+    call:
+      enabled: false
+    cameras:
+      enabled: false
+    substreams:
+      enabled: false
+elements:
+  - type: custom:advanced-camera-card-menu-state-icon
+    entity: switch.REPLACE_DEVICE_SLUG_privacy
+    title: Privacy mode
+    icon: mdi:eye-off
+    permanent: false
+    priority: 90
+    alignment: opposing
+    tap_action:
+      action: toggle
+  - type: custom:advanced-camera-card-menu-state-icon
+    entity: switch.REPLACE_DEVICE_SLUG_record_to_sd_card
+    title: Record to SD
+    icon: mdi:record-rec
+    permanent: false
+    priority: 85
+    alignment: opposing
+    tap_action:
+      action: toggle
+  - type: custom:advanced-camera-card-menu-submenu-select
+    entity: select.REPLACE_DEVICE_SLUG_move_to_preset
+    title: Go to preset
+    icon: mdi:image-marker
+    permanent: false
+    priority: 80
+    alignment: opposing
+  - type: custom:advanced-camera-card-menu-submenu-select
+    entity: select.REPLACE_DEVICE_SLUG_night_vision
+    title: Night vision
+    icon: mdi:weather-night
+    permanent: false
+    priority: 75
+    alignment: opposing
+  - type: custom:advanced-camera-card-menu-state-icon
+    entity: binary_sensor.REPLACE_DEVICE_SLUG_motion
+    title: Motion
+    icon: mdi:walk
+    permanent: false
+    priority: 70
+    alignment: opposing
+    tap_action:
+      action: more-info
+  - type: custom:advanced-camera-card-menu-icon
+    icon: mdi:alarm-light
+    title: Siren start
+    permanent: false
+    priority: 95
+    alignment: opposing
+    style:
+      color: red
+    tap_action:
+      action: perform-action
+      perform_action: button.press
+      target:
+        entity_id: button.REPLACE_DEVICE_SLUG_manual_alarm_start
+  - type: custom:advanced-camera-card-menu-icon
+    icon: mdi:alarm-light-off
+    title: Siren stop
+    permanent: false
+    priority: 94
+    alignment: opposing
+    tap_action:
+      action: perform-action
+      perform_action: button.press
+      target:
+        entity_id: button.REPLACE_DEVICE_SLUG_manual_alarm_stop
+  - type: custom:advanced-camera-card-menu-state-icon
+    entity: switch.REPLACE_DEVICE_SLUG_led
+    title: Status LED
+    icon: mdi:led-on
+    permanent: false
+    priority: 40
+    alignment: opposing
+    tap_action:
+      action: toggle
+  - type: custom:advanced-camera-card-menu-state-icon
+    entity: switch.REPLACE_DEVICE_SLUG_auto_track
+    title: Auto track
+    icon: mdi:radar
+    permanent: false
+    priority: 38
+    alignment: opposing
+    tap_action:
+      action: toggle
+  - type: custom:advanced-camera-card-menu-state-icon
+    entity: switch.REPLACE_DEVICE_SLUG_microphone_mute
+    title: Mute microphone
+    icon: mdi:microphone-off
+    permanent: false
+    priority: 36
+    alignment: opposing
+    tap_action:
+      action: toggle
+  # HDR: NOT on C260. Official specs list Image Enhancement as 3DNR + WDR only
+  # (no HDR). Tapo Control creates switch.*_hdr only when the camera reports
+  # videoCapability.main.hdrs AND videoQualities.main.hdr (e.g. C225 V2 / C325WB).
+  # C260 will not expose that entity — do not uncomment unless HA shows one.
+  # - type: custom:advanced-camera-card-menu-state-icon
+  #   entity: switch.REPLACE_DEVICE_SLUG_hdr
+  #   title: HDR
+  #   icon: mdi:hdr
+  #   permanent: false
+  #   priority: 34
+  #   alignment: opposing
+  #   tap_action:
+  #     action: toggle
+  - type: custom:advanced-camera-card-menu-state-icon
+    entity: switch.REPLACE_DEVICE_SLUG_flip
+    title: Flip image
+    icon: mdi:flip-vertical
+    permanent: false
+    priority: 32
+    alignment: opposing
+    tap_action:
+      action: toggle
+  - type: custom:advanced-camera-card-menu-state-icon
+    entity: switch.REPLACE_DEVICE_SLUG_lens_distortion_correction
+    title: Lens correction
+    icon: mdi:lens
+    permanent: false
+    priority: 30
+    alignment: opposing
+    tap_action:
+      action: toggle
+  - type: custom:advanced-camera-card-menu-submenu-select
+    entity: select.REPLACE_DEVICE_SLUG_motion_detection
+    title: Motion detection
+    icon: mdi:motion-sensor
+    permanent: false
+    priority: 28
+    alignment: opposing
+  - type: custom:advanced-camera-card-menu-state-icon
+    entity: number.REPLACE_DEVICE_SLUG_movement_angle
+    title: PTZ step angle
+    icon: mdi:angle-acute
+    permanent: false
+    priority: 20
+    alignment: opposing
+    tap_action:
+      action: more-info
+  - type: custom:advanced-camera-card-menu-icon
+    icon: mdi:axis-arrow
+    title: Calibrate PTZ (hold)
+    permanent: false
+    priority: 10
+    alignment: opposing
+    hold_action:
+      action: perform-action
+      perform_action: button.press
+      target:
+        entity_id: button.REPLACE_DEVICE_SLUG_calibrate
+status_bar:
+  style: none
+dimensions:
+  aspect_ratio_mode: static
+  aspect_ratio: '16:9'
