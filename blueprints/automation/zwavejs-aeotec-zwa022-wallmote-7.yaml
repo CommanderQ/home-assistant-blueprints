@@ -17,6 +17,7 @@ blueprint:
     Scene property key (001 top, 002 bottom). A hold repeats until release,
     and each repeat runs the hold actions in order.
   domain: automation
+  source_url: https://github.com/CommanderQ/home-assistant-blueprints/blob/main/blueprints/automation/zwavejs-aeotec-zwa022-wallmote-7.yaml
   input:
     zwavejs_device:
       name: ZWaveJS Device
