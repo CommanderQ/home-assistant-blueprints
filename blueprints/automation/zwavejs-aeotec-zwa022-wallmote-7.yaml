@@ -87,9 +87,6 @@ blueprint:
     hold_and_release:
       name: Hold and release
       icon: mdi:gesture-tap-hold
-      description: >
-        A hold sends KeyHeldDown repeatedly until the button is released.
-        Each event runs these actions.
       input:
         hold_top_actions:
           name: Hold Top Actions
