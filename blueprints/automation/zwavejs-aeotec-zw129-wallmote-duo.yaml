@@ -1,0 +1,175 @@
+# Fork of the WallMote Duo blueprint by difeta:
+# https://community.home-assistant.io/t/zwavejs-aeon-labs-aeotec-zw129-wallmote-due-all-scenes-supported/313610
+#
+# Button identity is the Central Scene property key (001 left, 002 right).
+# The trigger listens only to this device. Hold can run once per press or
+# on every hold report. A slide is a Multilevel Switch notification with a
+# direction and no button id, so it is not an action here.
+blueprint:
+  name: ZWaveJS - Aeotec WallMote Duo scene controller
+  description: >
+    Perform actions when Aeotec WallMote Duo buttons are interacted with.
+
+    Forked from the difeta community blueprint. The left button is Central
+    Scene 001 and the right button is 002. A tap is KeyPressed. A hold is
+    KeyHeldDown, which the remote repeats until KeyReleased.
+
+    Once per hold runs the hold actions on the first report and the release
+    actions when the button is let go. Repeat while held runs the hold
+    actions on every report.
+  domain: automation
+  author: CommanderQ
+  source_url: https://github.com/CommanderQ/home-assistant-blueprints/blob/main/blueprints/automation/zwavejs-aeotec-zw129-wallmote-duo.yaml
+  input:
+    controller:
+      name: Controller
+      icon: mdi:remote
+      input:
+        zwavejs_device:
+          name: ZWaveJS Device
+          description: The Aeotec WallMote Duo to listen to.
+          selector:
+            device:
+              integration: zwave_js
+              model: ZW129
+        hold_behavior:
+          name: Hold behavior
+          description: >
+            Once per hold runs the hold actions a single time, then runs
+            the release actions when the button is let go. Repeat while
+            held runs the hold actions every time the remote reports that
+            the button is still down.
+          default: once
+          selector:
+            select:
+              mode: dropdown
+              options:
+                - label: Once per hold
+                  value: once
+                - label: Repeat while held
+                  value: repeat
+    left_button:
+      name: Left button
+      icon: mdi:gesture-tap-button
+      input:
+        tap_left_actions:
+          name: Tap
+          selector:
+            action: {}
+          default: []
+        hold_left_actions:
+          name: Hold
+          selector:
+            action: {}
+          default: []
+        release_left_actions:
+          name: Release
+          selector:
+            action: {}
+          default: []
+    right_button:
+      name: Right button
+      icon: mdi:gesture-tap-button
+      collapsed: true
+      input:
+        tap_right_actions:
+          name: Tap
+          selector:
+            action: {}
+          default: []
+        hold_right_actions:
+          name: Hold
+          selector:
+            action: {}
+          default: []
+        release_right_actions:
+          name: Release
+          selector:
+            action: {}
+          default: []
+
+mode: parallel
+max: 25
+max_exceeded: silent
+
+variables:
+  logger: blueprint.zwavejs_scene_activation
+  zwavejs_device: !input zwavejs_device
+  hold_behavior: !input hold_behavior
+
+trigger:
+  - platform: event
+    event_type: zwave_js_value_notification
+    event_data:
+      device_id: !input zwavejs_device
+      command_class_name: Central Scene
+
+action:
+  - variables:
+      scene: "{{ '%03d' | format(trigger.event.data.property_key | int(0)) }}"
+      gesture: "{{ trigger.event.data.value }}"
+      runs: "{{ state_attr(this.entity_id, 'current') | int(0) }}"
+  - choose:
+      - conditions: "{{ scene == '001' and gesture == 'KeyPressed' }}"
+        sequence: !input tap_left_actions
+      - conditions: "{{ scene == '002' and gesture == 'KeyPressed' }}"
+        sequence: !input tap_right_actions
+      - conditions: "{{ scene == '001' and gesture == 'KeyHeldDown' and hold_behavior == 'repeat' }}"
+        sequence: !input hold_left_actions
+      - conditions: "{{ scene == '002' and gesture == 'KeyHeldDown' and hold_behavior == 'repeat' }}"
+        sequence: !input hold_right_actions
+      - conditions: "{{ scene == '001' and gesture == 'KeyHeldDown' and hold_behavior == 'once' and runs <= 1 }}"
+        sequence:
+          - parallel:
+              - sequence: !input hold_left_actions
+              - sequence:
+                  - wait_for_trigger:
+                      - trigger: event
+                        event_type: zwave_js_value_notification
+                        event_data:
+                          device_id: "{{ zwavejs_device }}"
+                          command_class_name: Central Scene
+                          property_key: "{{ scene }}"
+                          value: KeyReleased
+                    timeout:
+                      minutes: 1
+                    continue_on_timeout: true
+                  - if:
+                      - condition: template
+                        value_template: "{{ wait.completed }}"
+                    then: !input release_left_actions
+      - conditions: "{{ scene == '002' and gesture == 'KeyHeldDown' and hold_behavior == 'once' and runs <= 1 }}"
+        sequence:
+          - parallel:
+              - sequence: !input hold_right_actions
+              - sequence:
+                  - wait_for_trigger:
+                      - trigger: event
+                        event_type: zwave_js_value_notification
+                        event_data:
+                          device_id: "{{ zwavejs_device }}"
+                          command_class_name: Central Scene
+                          property_key: "{{ scene }}"
+                          value: KeyReleased
+                    timeout:
+                      minutes: 1
+                    continue_on_timeout: true
+                  - if:
+                      - condition: template
+                        value_template: "{{ wait.completed }}"
+                    then: !input release_right_actions
+      - conditions: "{{ scene in ['001', '002'] and gesture == 'KeyHeldDown' and hold_behavior == 'once' }}"
+        sequence: []
+      - conditions: "{{ scene == '001' and gesture == 'KeyReleased' and hold_behavior == 'repeat' }}"
+        sequence: !input release_left_actions
+      - conditions: "{{ scene == '002' and gesture == 'KeyReleased' and hold_behavior == 'repeat' }}"
+        sequence: !input release_right_actions
+    default:
+      - action: system_log.write
+        data:
+          level: debug
+          logger: "{{ logger }}"
+          message: >
+            Activated scene '{{ scene }}' ({{ trigger.event.data.label }})
+            with value '{{ gesture }}' for node '{{ zwavejs_device }}'
+            ({{ trigger.event.data.node_id }})
